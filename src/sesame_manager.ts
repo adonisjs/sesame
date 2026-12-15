@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { InvalidArgumentsException } from '@adonisjs/core/exceptions'
 import type { HttpContext, Router } from '@adonisjs/core/http'
 import {
   BUILTIN_SCOPES,
@@ -467,6 +468,20 @@ export class SesameManager {
     return this.#store.purgeUnusedClients({ createdBefore })
   }
 
+  #clientResources(resources: string[]): string[] {
+    const unique = new Set<string>()
+    for (const resource of resources) {
+      const normalized = normalizeResourceIndicator(resource)
+      if (!normalized || !this.#config.externalResources.includes(normalized)) {
+        throw new InvalidArgumentsException(
+          `Client resource "${resource}" must be listed in externalResources`
+        )
+      }
+      unique.add(normalized)
+    }
+    return [...unique]
+  }
+
   /**
    * Create a new OAuth client programmatically.
    * Returns the client and the raw secret (only available at creation time).
@@ -488,6 +503,7 @@ export class SesameManager {
       clientSecret: hashedSecret,
       name: options.name,
       redirectUris: options.redirectUris,
+      resources: this.#clientResources(options.resources ?? []),
       scopes,
       grantTypes,
       isPublic,
@@ -529,15 +545,9 @@ export class SesameManager {
     const client = await findClientByExactId({ store, clientId })
     if (!client) return null
 
-    if (options.name !== undefined) client.name = options.name
-    if (options.redirectUris !== undefined) client.redirectUris = options.redirectUris
-    if (options.scopes !== undefined) client.scopes = options.scopes
-    if (options.grantTypes !== undefined) client.grantTypes = options.grantTypes
-    if (options.isDisabled !== undefined) client.isDisabled = options.isDisabled
-    if (options.requirePkce !== undefined) client.requirePkce = options.requirePkce
-    if (options.metadata !== undefined) client.metadata = options.metadata
-
-    await store.updateClient({ id: client.id, data: options })
+    const data = { ...options }
+    if (options.resources !== undefined) data.resources = this.#clientResources(options.resources)
+    await store.updateClient({ id: client.id, data })
 
     const updated = await findClientByExactId({ store, clientId })
 

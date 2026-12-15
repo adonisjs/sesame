@@ -62,7 +62,7 @@ type Row = Record<string, unknown>
 const tables = {
   clients: {
     name: 'oauth_clients',
-    json: ['redirectUris', 'scopes', 'grantTypes', 'metadata'],
+    json: ['redirectUris', 'resources', 'scopes', 'grantTypes', 'metadata'],
     dates: ['createdAt', 'updatedAt'],
     booleans: ['isPublic', 'isDisabled', 'requirePkce'],
     nullable: ['clientSecret', 'type', 'metadata', 'userId'],

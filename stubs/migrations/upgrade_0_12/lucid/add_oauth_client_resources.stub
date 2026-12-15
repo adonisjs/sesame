@@ -1,0 +1,17 @@
+{{{
+  exports({ to: app.migrationsPath(`${prefix}_upgrade_0_12_add_oauth_client_resources.ts`) })
+}}}
+import { BaseSchema } from '@adonisjs/lucid/schema'
+
+export default class extends BaseSchema {
+  async up() {
+    this.schema.alterTable('oauth_clients', (table) => {
+      table.jsonb('resources').notNullable().defaultTo([])
+    })
+  }
+
+  async down() {
+    // Knex rebuilds the SQLite table on dropColumn, cascading deletes to client records.
+    this.schema.raw('ALTER TABLE oauth_clients DROP COLUMN resources')
+  }
+}

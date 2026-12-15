@@ -284,6 +284,7 @@ export class LucidStore implements SesameStore {
 
     if (data.name !== undefined) values.name = data.name
     if (data.redirectUris !== undefined) values.redirectUris = JSON.stringify(data.redirectUris)
+    if (data.resources !== undefined) values.resources = JSON.stringify(data.resources)
     if (data.scopes !== undefined) values.scopes = JSON.stringify(data.scopes)
     if (data.grantTypes !== undefined) values.grantTypes = JSON.stringify(data.grantTypes)
     if (data.isDisabled !== undefined) values.isDisabled = data.isDisabled

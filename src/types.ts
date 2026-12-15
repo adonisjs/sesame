@@ -336,6 +336,8 @@ export interface AuthorizationDecision {
 export interface CreateClientOptions {
   name: string
   redirectUris: string[]
+  /** Allowed external resources, first by default. Omit for local resources only. */
+  resources?: string[]
   scopes?: string[]
   grantTypes?: GrantType[]
   isPublic?: boolean
@@ -350,6 +352,8 @@ export interface CreateClientOptions {
 export interface UpdateClientOptions {
   name?: string
   redirectUris?: string[]
+  /** Replace the external resources in default-first order. Pass [] to clear access. */
+  resources?: string[]
   scopes?: string[]
   grantTypes?: GrantType[]
   isDisabled?: boolean

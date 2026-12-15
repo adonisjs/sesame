@@ -28,6 +28,7 @@ export async function createTestClient(overrides?: TestClientOverrides) {
     clientSecret: clientService.hashSecret(rawClientSecret),
     name: 'Test Client',
     redirectUris: ['https://app.example.com/callback'],
+    resources: [],
     scopes: ['read', 'write', 'offline_access'],
     grantTypes: ['authorization_code', 'refresh_token'],
     isPublic: false,
