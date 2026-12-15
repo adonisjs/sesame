@@ -461,6 +461,8 @@ test.group('sesame:client command', () => {
       '--redirect-uris=https://a.example/cb, https://b.example/cb',
       '--redirect-uris=https://c.example/cb',
       '--scopes=read,write',
+      '--resource=https://b.example',
+      '--resource=https://a.example',
       '--grant-types=authorization_code,refresh_token',
     ])
     await command.exec()
@@ -472,6 +474,7 @@ test.group('sesame:client command', () => {
       'https://c.example/cb',
     ])
     assert.deepEqual(created.scopes, ['read', 'write'])
+    assert.deepEqual(created.resources, ['https://b.example', 'https://a.example'])
     assert.deepEqual(created.grantTypes, ['authorization_code', 'refresh_token'])
   })
 })
