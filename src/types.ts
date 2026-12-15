@@ -577,9 +577,9 @@ export interface SesameConfig {
   /**
    * Resource servers hosted outside this application whose tokens Sesame
    * issues, as absolute http(s) URIs (for example `https://api.example.com`).
-   * Clients request one with the `resource` parameter (RFC 8707), and it
-   * becomes the `aud` of JWT access tokens. Resources served by this
-   * application are registered with `registerProtectedResource()` instead.
+   * Grant each client access through its `resources` list. The first entry
+   * is the default audience when the client omits `resource` (RFC 8707).
+   * Register local resources with `registerProtectedResource()` instead.
    *
    * @see https://datatracker.ietf.org/doc/html/rfc8707
    */

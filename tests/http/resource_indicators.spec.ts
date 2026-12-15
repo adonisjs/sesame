@@ -27,6 +27,8 @@ import { OAuthRefreshToken } from '../../src/models/oauth_refresh_token.ts'
 
 const MCP_A = 'https://auth.example.com/mcp-a'
 const MCP_B = 'https://auth.example.com/mcp-b'
+const API = 'https://api.example.org'
+const ADMIN = 'https://api.example.org/admin'
 const REDIRECT_URI = 'https://app.example.com/callback'
 
 /**
@@ -84,12 +86,16 @@ function authorize(client: ApiClient, baseUrl: string, params: Record<string, un
 }
 
 test.group('HTTP | Resource indicators — authorization endpoint', (group) => {
-  const ctx = setupHttpGroup(group, undefined, {
-    setupRoutes(_router, manager) {
-      manager.registerProtectedResource({ resource: '/mcp-a' })
-      manager.registerProtectedResource({ resource: '/mcp-b' })
-    },
-  })
+  const ctx = setupHttpGroup(
+    group,
+    { externalResources: [API, ADMIN] },
+    {
+      setupRoutes(_router, manager) {
+        manager.registerProtectedResource({ resource: '/mcp-a' })
+        manager.registerProtectedResource({ resource: '/mcp-b' })
+      },
+    }
+  )
 
   test('binds the pending request and the issued code to the resource', async ({
     client,
@@ -168,6 +174,30 @@ test.group('HTTP | Resource indicators — authorization endpoint', (group) => {
     assert.equal(new URL(response.header('location')!).searchParams.get('error'), 'invalid_target')
   })
 
+  test('rejects a client default removed from the server configuration', async ({
+    client,
+    assert,
+  }) => {
+    await createTestClient({ resources: ['https://retired.example.org'] })
+    const response = await authorize(client, ctx.baseUrl, {})
+    const location = new URL(response.header('location')!, ctx.baseUrl)
+    assert.equal(location.searchParams.get('error'), 'invalid_target')
+  })
+
+  test('checks the most specific external resource before starting consent', async ({
+    client,
+    assert,
+  }) => {
+    await createTestClient({ resources: [API] })
+    const denied = await authorize(client, ctx.baseUrl, { resource: `${ADMIN}/users` })
+    assert.equal(new URL(denied.header('location')!).searchParams.get('error'), 'invalid_target')
+    assert.lengthOf(await OAuthPendingAuthorizationRequest.query(), 0)
+    assert.lengthOf(await OAuthAuthorizationCode.query(), 0)
+
+    await authorize(client, ctx.baseUrl, {})
+    assert.equal((await OAuthPendingAuthorizationRequest.query().firstOrFail()).resource, API)
+  })
+
   test('redirects with invalid_target for repeated resources', async ({ client, assert }) => {
     await createTestClient()
 
@@ -183,7 +213,10 @@ test.group('HTTP | Resource indicators — authorization endpoint', (group) => {
 test.group('HTTP | Resource indicators — token endpoint', (group) => {
   const ctx = setupHttpGroup(
     group,
-    { grantTypes: ['authorization_code', 'refresh_token', 'client_credentials'] },
+    {
+      grantTypes: ['authorization_code', 'refresh_token', 'client_credentials'],
+      externalResources: [API, ADMIN],
+    },
     {
       setupRoutes(_router, manager) {
         manager.registerProtectedResource({ resource: '/mcp-a' })
@@ -212,6 +245,90 @@ test.group('HTTP | Resource indicators — token endpoint', (group) => {
     })
   }
 
+  test('checks external access on both requested and inherited code resources', async ({
+    client,
+  }) => {
+    await createTestClient()
+    const unbound = await createAuthCodeExchange()
+    const denied = await exchangeCode(client, unbound, API)
+    denied.assertBodyContains({ error: 'invalid_target' })
+    const bound = await createAuthCodeExchange({ resource: API })
+    const inherited = await exchangeCode(client, bound)
+    inherited.assertBodyContains({ error: 'invalid_target' })
+  })
+
+  test('rejects a refresh bound to a resource removed from the server configuration', async ({
+    client,
+  }) => {
+    const resource = 'https://retired.example.org'
+    await createTestClient({ resources: [resource] })
+    const { rawRefreshToken } = await createTestRefreshToken({ resource })
+    const response = await client.post(`${ctx.baseUrl}/oauth/token`).form({
+      grant_type: 'refresh_token',
+      refresh_token: rawRefreshToken,
+      client_id: 'test-client',
+      client_secret: 'test-secret',
+    })
+    response.assertBodyContains({ error: 'invalid_grant' })
+  })
+
+  test('binds an unbound refresh to the default until access is removed', async ({
+    client,
+    assert,
+  }) => {
+    await createTestClient()
+    const { rawRefreshToken } = await createTestRefreshToken()
+    const credentials = { client_id: 'test-client', client_secret: 'test-secret' }
+    const refresh = (token: string, resource?: string) =>
+      client.post(`${ctx.baseUrl}/oauth/token`).form({
+        ...credentials,
+        grant_type: 'refresh_token',
+        refresh_token: token,
+        resource,
+      })
+    await ctx.manager.updateClient('test-client', { resources: [API] })
+    const denied = await refresh(rawRefreshToken, ADMIN)
+    denied.assertBodyContains({ error: 'invalid_target' })
+    const rotated = await refresh(rawRefreshToken)
+    rotated.assertStatus(200)
+    const { access_token, refresh_token } = rotated.body()
+    const introspection = await client
+      .post(`${ctx.baseUrl}/oauth/introspect`)
+      .form({ ...credentials, token: access_token })
+    introspection.assertBodyContains({ active: true, aud: API })
+    const stored = await OAuthRefreshToken.findByOrFail(
+      'token',
+      hashToken(ctx.manager, refresh_token)
+    )
+    assert.equal(stored.resource, API)
+    await ctx.manager.updateClient('test-client', { resources: [] })
+    const revoked = await refresh(refresh_token)
+    revoked.assertBodyContains({ error: 'invalid_grant' })
+  })
+
+  test('client_credentials only issues tokens for permitted external resources', async ({
+    client,
+    assert,
+  }) => {
+    await createTestClient({
+      grantTypes: ['client_credentials'],
+      userId: 'user-1',
+      resources: [API],
+    })
+    const form = {
+      grant_type: 'client_credentials',
+      client_id: 'test-client',
+      client_secret: 'test-secret',
+    }
+    const denied = await client
+      .post(`${ctx.baseUrl}/oauth/token`)
+      .form({ ...form, resource: ADMIN })
+    denied.assertBodyContains({ error: 'invalid_target' })
+    const issued = await client.post(`${ctx.baseUrl}/oauth/token`).form(form)
+    issued.assertStatus(200)
+    assert.equal((await OAuthAccessToken.query().firstOrFail()).resource, API)
+  })
+
   test('binds tokens to the resource of the authorization code', async ({ client, assert }) => {
     await createTestClient()
     const exchange = await createAuthCodeExchange({ resource: MCP_A })
@@ -231,7 +348,7 @@ test.group('HTTP | Resource indicators — token endpoint', (group) => {
   })
 
   test('inherits the code resource when the token request omits it', async ({ client, assert }) => {
-    await createTestClient()
+    await createTestClient({ resources: [API] })
     const exchange = await createAuthCodeExchange({ resource: MCP_A })
 
     const response = await exchangeCode(client, exchange)
@@ -280,9 +397,12 @@ test.group('HTTP | Resource indicators — token endpoint', (group) => {
     assert.isNotNull(await OAuthAuthorizationCode.query().first())
   })
 
-  test('keeps the refresh token resource when refreshing', async ({ client, assert }) => {
-    await createTestClient()
-    const { rawRefreshToken } = await createTestRefreshToken({ resource: MCP_A })
+  test('keeps the refresh token resource even when the client defaults to another API', async ({
+    client,
+    assert,
+  }) => {
+    await createTestClient({ resources: [API, ADMIN] })
+    const { rawRefreshToken } = await createTestRefreshToken({ resource: ADMIN })
 
     const response = await client.post(`${ctx.baseUrl}/oauth/token`).form({
       grant_type: 'refresh_token',
@@ -298,8 +418,8 @@ test.group('HTTP | Resource indicators — token endpoint', (group) => {
     const refreshToken = await OAuthRefreshToken.query()
       .where('token', hashToken(ctx.manager, response.body().refresh_token))
       .firstOrFail()
-    assert.equal(accessToken.resource, MCP_A)
-    assert.equal(refreshToken.resource, MCP_A)
+    assert.equal(accessToken.resource, ADMIN)
+    assert.equal(refreshToken.resource, ADMIN)
   })
 
   test('keeps the resource when adopting a legacy refresh token into a grant', async ({

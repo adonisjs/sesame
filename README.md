@@ -29,7 +29,7 @@ See the [installation guide](https://docs.adonisjs.com/guides/oauth-server/intro
 
 [Read the documentation](https://docs.adonisjs.com/guides/oauth-server/introduction) on the AdonisJS website for guides and the API reference.
 
-Coming from `@julr/sesame`? Follow the [package rename guide](docs/migrations/julr-to-adonisjs.md). Upgrading an existing installation? Follow the [0.8 migration guide](docs/migrations/0.7-to-0.8.md) or the [0.7 migration guide](docs/migrations/0.6-to-0.7.md).
+Coming from `@julr/sesame`? Follow the [package rename guide](docs/migrations/julr-to-adonisjs.md). Upgrading an existing installation? See the migration guides for [0.12](docs/migrations/0.11-to-0.12.md), [0.8](docs/migrations/0.7-to-0.8.md), and [0.7](docs/migrations/0.6-to-0.7.md).
 
 ## License
 

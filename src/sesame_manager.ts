@@ -26,8 +26,12 @@ import { assertGrantContext, isGrantId } from './services/grant_service.ts'
 import { KeyService } from './services/key_service.ts'
 import { TokenService } from './services/token_service.ts'
 import { registerOAuthRoutes, registerWellKnownRoutes as registerWellKnown } from './routes.ts'
-import { matchResourceIndicator, normalizeResourceIndicator } from './resource_indicators.ts'
-import { E_INVALID_TARGET } from './oauth_error.ts'
+import {
+  matchResourceIndicator,
+  normalizeResourceIndicator,
+  resolveGrantResource,
+} from './resource_indicators.ts'
+import { E_INVALID_GRANT, E_INVALID_TARGET } from './oauth_error.ts'
 import type {
   OAuthClientRecord,
   OAuthGrantRecord,
@@ -270,6 +274,42 @@ export class SesameManager {
     }
 
     return matched
+  }
+
+  /**
+   * Match against the whole registry before checking access. Filtering first
+   * could map a restricted path to a less specific resource the client owns.
+   */
+  resolveClientResource(
+    client: OAuthClientRecord,
+    value: unknown,
+    grant?: { type: 'authorization_code' | 'refresh_token'; resource: string | null }
+  ): string | null {
+    const granted = grant?.resource ?? null
+    if (granted && !this.#allowsResource(client, granted)) {
+      if (grant?.type === 'refresh_token') {
+        throw new E_INVALID_GRANT('The client no longer has access to the refresh token resource')
+      }
+      throw new E_INVALID_TARGET(
+        'The client no longer has access to the authorization code resource'
+      )
+    }
+
+    const requested = this.resolveResource(value)
+    if (granted) return resolveGrantResource({ requested, granted })
+
+    const resource = requested ?? client.resources[0] ?? null
+    if (resource && !this.#allowsResource(client, resource)) {
+      throw new E_INVALID_TARGET('The client is not allowed to request this resource')
+    }
+    return resource
+  }
+
+  #allowsResource(client: OAuthClientRecord, resource: string): boolean {
+    return (
+      this.servesResource(resource) ||
+      (this.#config.externalResources.includes(resource) && client.resources.includes(resource))
+    )
   }
 
   /**
