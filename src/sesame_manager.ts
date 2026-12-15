@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { InvalidArgumentsException } from '@adonisjs/core/exceptions'
 import type { HttpContext, Router } from '@adonisjs/core/http'
 import {
   BUILTIN_SCOPES,
@@ -25,8 +26,12 @@ import { assertGrantContext, isGrantId } from './services/grant_service.ts'
 import { KeyService } from './services/key_service.ts'
 import { TokenService } from './services/token_service.ts'
 import { registerOAuthRoutes, registerWellKnownRoutes as registerWellKnown } from './routes.ts'
-import { matchResourceIndicator, normalizeResourceIndicator } from './resource_indicators.ts'
-import { E_INVALID_TARGET } from './oauth_error.ts'
+import {
+  matchResourceIndicator,
+  normalizeResourceIndicator,
+  resolveGrantResource,
+} from './resource_indicators.ts'
+import { E_INVALID_GRANT, E_INVALID_TARGET } from './oauth_error.ts'
 import type {
   OAuthClientRecord,
   OAuthGrantRecord,
@@ -272,6 +277,42 @@ export class SesameManager {
   }
 
   /**
+   * Match against the whole registry before checking access. Filtering first
+   * could map a restricted path to a less specific resource the client owns.
+   */
+  resolveClientResource(
+    client: OAuthClientRecord,
+    value: unknown,
+    grant?: { type: 'authorization_code' | 'refresh_token'; resource: string | null }
+  ): string | null {
+    const granted = grant?.resource ?? null
+    if (granted && !this.#allowsResource(client, granted)) {
+      if (grant?.type === 'refresh_token') {
+        throw new E_INVALID_GRANT('The client no longer has access to the refresh token resource')
+      }
+      throw new E_INVALID_TARGET(
+        'The client no longer has access to the authorization code resource'
+      )
+    }
+
+    const requested = this.resolveResource(value)
+    if (granted) return resolveGrantResource({ requested, granted })
+
+    const resource = requested ?? client.resources[0] ?? null
+    if (resource && !this.#allowsResource(client, resource)) {
+      throw new E_INVALID_TARGET('The client is not allowed to request this resource')
+    }
+    return resource
+  }
+
+  #allowsResource(client: OAuthClientRecord, resource: string): boolean {
+    return (
+      this.servesResource(resource) ||
+      (this.#config.externalResources.includes(resource) && client.resources.includes(resource))
+    )
+  }
+
+  /**
    * Check if a scope is registered in the server configuration.
    *
    * @see https://datatracker.ietf.org/doc/html/rfc6749#section-3.3
@@ -467,6 +508,20 @@ export class SesameManager {
     return this.#store.purgeUnusedClients({ createdBefore })
   }
 
+  #clientResources(resources: string[]): string[] {
+    const unique = new Set<string>()
+    for (const resource of resources) {
+      const normalized = normalizeResourceIndicator(resource)
+      if (!normalized || !this.#config.externalResources.includes(normalized)) {
+        throw new InvalidArgumentsException(
+          `Client resource "${resource}" must be listed in externalResources`
+        )
+      }
+      unique.add(normalized)
+    }
+    return [...unique]
+  }
+
   /**
    * Create a new OAuth client programmatically.
    * Returns the client and the raw secret (only available at creation time).
@@ -488,6 +543,7 @@ export class SesameManager {
       clientSecret: hashedSecret,
       name: options.name,
       redirectUris: options.redirectUris,
+      resources: this.#clientResources(options.resources ?? []),
       scopes,
       grantTypes,
       isPublic,
@@ -529,15 +585,9 @@ export class SesameManager {
     const client = await findClientByExactId({ store, clientId })
     if (!client) return null
 
-    if (options.name !== undefined) client.name = options.name
-    if (options.redirectUris !== undefined) client.redirectUris = options.redirectUris
-    if (options.scopes !== undefined) client.scopes = options.scopes
-    if (options.grantTypes !== undefined) client.grantTypes = options.grantTypes
-    if (options.isDisabled !== undefined) client.isDisabled = options.isDisabled
-    if (options.requirePkce !== undefined) client.requirePkce = options.requirePkce
-    if (options.metadata !== undefined) client.metadata = options.metadata
-
-    await store.updateClient({ id: client.id, data: options })
+    const data = { ...options }
+    if (options.resources !== undefined) data.resources = this.#clientResources(options.resources)
+    await store.updateClient({ id: client.id, data })
 
     const updated = await findClientByExactId({ store, clientId })
 

@@ -34,6 +34,9 @@ export class OAuthClient extends BaseModel {
   declare redirectUris: string[]
 
   @json()
+  declare resources: string[]
+
+  @json()
   declare scopes: string[]
 
   @json()

@@ -9,6 +9,7 @@ import { up, down } from '../../src/storage/migrations/kysely.ts'
 import type { SesameStore } from '../../src/storage/types.ts'
 import { testGrantRecords, testGrantRevocation } from './grant_store_contract.ts'
 import * as kyselyUpgrade from '../../src/storage/migrations/sesame_v000800_add_oauth_grants.ts'
+import * as clientResources from '../../src/storage/migrations/sesame_v001200_add_oauth_client_resources.ts'
 import * as kyselyV07 from '../fixtures/migrations_0_7/kysely.ts'
 import { SesameManager } from '../../src/sesame_manager.ts'
 import { findClientByExactId } from '../../src/storage/find_client_by_exact_id.ts'
@@ -64,6 +65,7 @@ async function testClientRecords(store: SesameStore, assert: Assert) {
     name: 'SQL dialect test',
     clientSecret: 'hashed-secret',
     redirectUris: ['https://app.example.com/callback'],
+    resources: ['https://api.example.com'],
     scopes: ['read'],
     grantTypes: ['authorization_code', 'refresh_token'],
     isPublic: false,
@@ -75,6 +77,7 @@ async function testClientRecords(store: SesameStore, assert: Assert) {
 
   assert.equal(client.clientId, clientId)
   assert.deepEqual(client.redirectUris, ['https://app.example.com/callback'])
+  assert.deepEqual(client.resources, ['https://api.example.com'])
   assert.deepEqual(client.metadata, { owner: 'test' })
   assert.isFalse(client.isPublic)
   assert.isTrue(client.requirePkce)
@@ -82,10 +85,16 @@ async function testClientRecords(store: SesameStore, assert: Assert) {
 
   await store.updateClient({
     id: client.id,
-    data: { scopes: ['read', 'write'], requirePkce: false, metadata: { owner: 'updated' } },
+    data: {
+      scopes: ['read', 'write'],
+      resources: [],
+      requirePkce: false,
+      metadata: { owner: 'updated' },
+    },
   })
   const updated = await store.findClient(clientId)
   assert.deepEqual(updated?.scopes, ['read', 'write'])
+  assert.deepEqual(updated?.resources, [])
   assert.deepEqual(updated?.metadata, { owner: 'updated' })
   assert.isFalse(updated?.requirePkce)
   assert.equal((await store.listClients({ userId: 'user-1' }))[0]?.clientId, clientId)
@@ -304,6 +313,7 @@ async function testUnusedClientPurge(store: SesameStore, assert: Assert) {
       clientId: `${clientId}-${suffix}`,
       name: clientId,
       redirectUris: [],
+      resources: [],
       scopes: ['read'],
       grantTypes: ['authorization_code'],
       isPublic: true,
@@ -356,6 +366,7 @@ async function testClientIdCollation(store: SesameStore, assert: Assert) {
     clientId: aliceId,
     name: 'Alice',
     redirectUris: ['https://alice.example.com/callback'],
+    resources: [],
     scopes: [],
     grantTypes: ['authorization_code'],
     isPublic: true,
@@ -462,6 +473,24 @@ for (const dialect of ['postgres', 'mysql', 'mariadb'] as const) {
     try {
       await kyselyV07.up(db)
       await kyselyUpgrade.up(db)
+      const now = new Date()
+      await db
+        .insertInto('oauth_clients')
+        .values({
+          id: crypto.randomUUID(),
+          client_id: 'legacy',
+          name: 'Legacy',
+          redirect_uris: '[]',
+          scopes: '["read"]',
+          grant_types: '["authorization_code"]',
+          created_at: now,
+          updated_at: now,
+        })
+        .execute()
+      await clientResources.up(db)
+      const legacy = await kyselyStore({ db }).findClient('legacy')
+      assert.deepEqual(legacy?.resources, [])
+      await clientResources.down(db)
       await kyselyUpgrade.down(db)
       await kyselyV07.down(db)
 

@@ -85,17 +85,19 @@ test.group('JWT access tokens | issuance', (group) => {
   test('exchanges a code for an at+jwt verifiable against the JWKS', async ({ assert }) => {
     const contexts: AccessTokenClaimsContext[] = []
     const manager = await createJwtManager({
+      externalResources: ['https://api.example.com/vis', 'https://api.example.com'],
       accessTokenClaims: (context: AccessTokenClaimsContext) => {
         contexts.push(context)
         return { vis_user_id: 42, sub: 'spoofed', scope: 'admin' }
       },
     })
-    const client = await createTestClient()
+    const client = await createTestClient({
+      resources: ['https://api.example.com/vis', 'https://api.example.com'],
+    })
     const { rawCode, codeVerifier, redirectUri } = await createAuthCodeExchange({
       manager,
       userId: 'user-7',
       scopes: ['read'],
-      resource: 'https://api.example.com/vis',
     })
 
     const result = await new ExchangeAuthorizationCodeAction().execute(manager, {
@@ -117,6 +119,7 @@ test.group('JWT access tokens | issuance', (group) => {
 
     // The hook sees the grant the token is stored under.
     const stored = await OAuthAccessToken.query().where('userId', 'user-7').firstOrFail()
+    assert.equal(stored.resource, 'https://api.example.com/vis')
     assert.lengthOf(contexts, 1)
     assert.equal(contexts[0].grantId, stored.grantId)
     assert.equal(stored.tokenHash, new TokenService(manager).hashToken(result.access_token))
@@ -268,8 +271,12 @@ test.group('JWT access tokens | issuance', (group) => {
   test('binds a token to an external resource requested at the token endpoint', async ({
     assert,
   }) => {
-    const manager = await createJwtManager({ externalResources: ['https://API.example.org/'] })
-    const client = await createTestClient()
+    const manager = await createJwtManager({
+      externalResources: ['https://API.example.org/', 'https://other.example.org'],
+    })
+    const client = await createTestClient({
+      resources: ['https://other.example.org', 'https://api.example.org'],
+    })
     const { rawCode, codeVerifier, redirectUri } = await createAuthCodeExchange({ manager })
 
     const result = await new ExchangeAuthorizationCodeAction().execute(manager, {

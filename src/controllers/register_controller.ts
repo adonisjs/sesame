@@ -129,6 +129,7 @@ export default class RegisterController {
       clientSecret: hashedSecret,
       name: clientName,
       redirectUris: body.redirect_uris,
+      resources: [],
       scopes,
       grantTypes,
       isPublic,

@@ -336,6 +336,8 @@ export interface AuthorizationDecision {
 export interface CreateClientOptions {
   name: string
   redirectUris: string[]
+  /** Allowed external resources, first by default. Omit for local resources only. */
+  resources?: string[]
   scopes?: string[]
   grantTypes?: GrantType[]
   isPublic?: boolean
@@ -350,6 +352,8 @@ export interface CreateClientOptions {
 export interface UpdateClientOptions {
   name?: string
   redirectUris?: string[]
+  /** Replace the external resources in default-first order. Pass [] to clear access. */
+  resources?: string[]
   scopes?: string[]
   grantTypes?: GrantType[]
   isDisabled?: boolean
@@ -573,9 +577,9 @@ export interface SesameConfig {
   /**
    * Resource servers hosted outside this application whose tokens Sesame
    * issues, as absolute http(s) URIs (for example `https://api.example.com`).
-   * Clients request one with the `resource` parameter (RFC 8707), and it
-   * becomes the `aud` of JWT access tokens. Resources served by this
-   * application are registered with `registerProtectedResource()` instead.
+   * Grant each client access through its `resources` list. The first entry
+   * is the default audience when the client omits `resource` (RFC 8707).
+   * Register local resources with `registerProtectedResource()` instead.
    *
    * @see https://datatracker.ietf.org/doc/html/rfc8707
    */

@@ -11,6 +11,7 @@ export interface OAuthClientRecord {
   clientSecret: string | null
   name: string
   redirectUris: string[]
+  resources: string[]
   scopes: string[]
   grantTypes: string[]
   isPublic: boolean
@@ -149,7 +150,14 @@ export type CreatePendingAuthorizationRequestRecord =
 export type UpdateClientRecord = Partial<
   Pick<
     OAuthClientRecord,
-    'name' | 'redirectUris' | 'scopes' | 'grantTypes' | 'isDisabled' | 'requirePkce' | 'metadata'
+    | 'name'
+    | 'redirectUris'
+    | 'resources'
+    | 'scopes'
+    | 'grantTypes'
+    | 'isDisabled'
+    | 'requirePkce'
+    | 'metadata'
   >
 >
 

@@ -14,7 +14,7 @@ import { Kysely, SqliteDialect } from 'kysely'
 import { DateTime } from 'luxon'
 import SesameUpgrade from '../commands/sesame_upgrade.ts'
 import { createApp, createTestConfig } from './helpers/app.ts'
-import { createTestClient } from './helpers/create_test_client.ts'
+import { OAuthClient } from '../src/models/oauth_client.ts'
 import { createFakeEmitter, FakeUserProvider } from './helpers/fakes.ts'
 import { SesameManager } from '../src/sesame_manager.ts'
 import { OAuthGuard } from '../src/guard/guard.ts'
@@ -27,6 +27,7 @@ import { OAuthAccessToken } from '../src/models/oauth_access_token.ts'
 import { OAuthRefreshToken } from '../src/models/oauth_refresh_token.ts'
 import * as kyselyUpgrade from '../src/storage/migrations/sesame_v000800_add_oauth_grants.ts'
 import * as kyselyResourceUpgrade from '../src/storage/migrations/sesame_v000800_add_oauth_resource_columns.ts'
+import * as clientResources from '../src/storage/migrations/sesame_v001200_add_oauth_client_resources.ts'
 import * as kyselyV07 from './fixtures/migrations_0_7/kysely.ts'
 
 const STUBS_ROOT = fileURLToPath(new URL('../stubs/', import.meta.url))
@@ -78,6 +79,7 @@ async function assertLegacyTokensWork(options: {
 }) {
   const { manager, assert } = options
   const client = (await manager.store.findClient('test-client'))!
+  assert.deepEqual(client.resources, [])
   const provider = new FakeUserProvider([{ id: 'user-1', name: 'Legacy User' }])
 
   /**
@@ -116,6 +118,14 @@ async function seedLegacyTokens(options: { manager: SesameManager; insert: Legac
   const accessTokenId = crypto.randomUUID()
   const now = DateTime.now()
 
+  await options.insert('oauth_clients', {
+    id: crypto.randomUUID(),
+    clientId: 'test-client',
+    name: 'Legacy',
+    redirectUris: [],
+    scopes: ['read'],
+    grantTypes: ['authorization_code', 'refresh_token'],
+  })
   await options.insert('oauth_access_tokens', {
     id: accessTokenId,
     tokenHash: tokenService.hashToken(accessToken),
@@ -200,15 +210,14 @@ test.group('sesame:upgrade command', () => {
   })
 
   test('keeps upgrade stub bodies free of template literal syntax', async ({ assert }) => {
-    for (const store of ['lucid', 'kysely']) {
-      const folder = join(STUBS_ROOT, 'migrations/upgrade_0_8', store)
-      for (const file of await readdir(folder)) {
-        const contents = await readFile(join(folder, file), 'utf8')
-        const body = contents.slice(contents.indexOf('}}}') + 3)
+    const migrations = join(STUBS_ROOT, 'migrations')
+    for (const file of await readdir(migrations, { recursive: true })) {
+      if (!file.startsWith('upgrade_') || !file.endsWith('.stub')) continue
+      const contents = await readFile(join(migrations, file), 'utf8')
+      const body = contents.slice(contents.indexOf('}}}') + 3)
 
-        assert.notInclude(body, '`', file)
-        assert.notInclude(body, '${', file)
-      }
+      assert.notInclude(body, '`', file)
+      assert.notInclude(body, '${', file)
     }
   })
 
@@ -225,10 +234,21 @@ test.group('sesame:upgrade command', () => {
   })
 })
 
-test.group('Upgrade 0.7 to 0.8 | Kysely', () => {
+test.group('Upgrade 0.7 to 0.12 | Kysely', () => {
   test('migrates a 0.7 database, keeps legacy tokens working, and rolls back', async ({
     assert,
+    cleanup,
   }) => {
+    const { command, root } = await runUpgradeCommand(['0.12', '--store=kysely'], cleanup)
+    assert.equal(command.exitCode, 0)
+    const filename = 'sesame_v001200_add_oauth_client_resources.ts'
+    const published = await readFile(join(root, 'database/kysely_migrations', filename), 'utf8')
+    const source = await readFile(
+      new URL(`../src/storage/migrations/${filename}`, import.meta.url),
+      'utf8'
+    )
+    assert.equal(published.trimEnd(), source.trimEnd())
+
     const db = new Kysely<any>({
       dialect: new SqliteDialect({ database: new Database(':memory:') }),
     })
@@ -237,11 +257,6 @@ test.group('Upgrade 0.7 to 0.8 | Kysely', () => {
       await kyselyV07.up(db)
       const legacyStore = kyselyStore({ db }) as SesameStore
       const manager = new SesameManager(createTestConfig(), {} as any, legacyStore)
-      await manager.createClient({ name: 'Legacy', redirectUris: [] })
-      await db
-        .updateTable('oauth_clients')
-        .set({ client_id: 'test-client', grant_types: '["authorization_code","refresh_token"]' })
-        .execute()
       const tokens = await seedLegacyTokens({
         manager,
         insert: async (table, row) => {
@@ -254,6 +269,7 @@ test.group('Upgrade 0.7 to 0.8 | Kysely', () => {
 
       await kyselyUpgrade.up(db)
       await kyselyResourceUpgrade.up(db)
+      await clientResources.up(db)
       assert.deepEqual(await kyselyResourceTables(db), [...RESOURCE_TABLES].sort())
       const tables = (await db.introspection.getTables()).map((table) => table.name)
       assert.include(tables, 'oauth_grants')
@@ -262,6 +278,8 @@ test.group('Upgrade 0.7 to 0.8 | Kysely', () => {
       await assertLegacyTokensWork({ manager, ...tokens, assert })
       await seedRollbackCodes(manager.store)
 
+      await clientResources.down(db)
+      assert.notProperty(await legacyStore.findClient('test-client'), 'resources')
       await kyselyResourceUpgrade.down(db)
       assert.deepEqual(await kyselyResourceTables(db), [])
       await kyselyUpgrade.down(db)
@@ -299,7 +317,7 @@ function kyselyRow(row: Record<string, unknown>) {
   )
 }
 
-test.group('Upgrade 0.7 to 0.8 | Lucid', () => {
+test.group('Upgrade 0.7 to 0.12 | Lucid', () => {
   test('migrates a 0.7 database, keeps legacy tokens working, and rolls back', async ({
     assert,
     cleanup,
@@ -323,13 +341,13 @@ test.group('Upgrade 0.7 to 0.8 | Lucid', () => {
     cleanup(() => db.manager.closeAll())
 
     await runLucidMigrations(app, 'up')
-    await createTestClient()
     const manager = new SesameManager(createTestConfig(), {} as any, lucidStore())
     const tokens = await seedLegacyTokens({
       manager,
       insert: async (table, row) => {
-        const model = table === 'oauth_access_tokens' ? OAuthAccessToken : OAuthRefreshToken
-        await model.create(row)
+        if (table === 'oauth_clients') await OAuthClient.create(row)
+        else if (table === 'oauth_access_tokens') await OAuthAccessToken.create(row)
+        else await OAuthRefreshToken.create(row)
       },
     })
 
@@ -349,6 +367,9 @@ test.group('Upgrade 0.7 to 0.8 | Lucid', () => {
       join(directory, '0008_upgrade_0_8_add_oauth_resource_columns.ts'),
       resourceMigration.contents
     )
+    const { command, root } = await runUpgradeCommand(['0.12'], cleanup)
+    assert.equal(command.exitCode, 0)
+    await cp(join(root, 'database/migrations'), directory, { recursive: true })
 
     await runLucidMigrations(app, 'up')
     assert.isTrue(await db.connection().schema.hasTable('oauth_grants'))
@@ -364,6 +385,7 @@ test.group('Upgrade 0.7 to 0.8 | Lucid', () => {
     await seedRollbackCodes(manager.store)
 
     await runLucidMigrations(app, 'down', 1)
+    assert.isFalse(await db.connection().schema.hasColumn('oauth_clients', 'resources'))
     assert.isTrue(await db.connection().schema.hasTable('oauth_consents'))
     assert.deepEqual(await db.from('oauth_authorization_codes').select('code'), [
       { code: 'pending-code' },

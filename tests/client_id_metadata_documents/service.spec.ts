@@ -179,6 +179,7 @@ test.group('CIMD | ClientIdMetadataDocumentService', (group) => {
       isPublic: true,
       name: 'Old name',
       scopes: ['write'],
+      resources: ['https://api.example.org'],
       redirectUris: ['http://127.0.0.1/old'],
       metadata: {
         team: 'platform',
@@ -187,11 +188,12 @@ test.group('CIMD | ClientIdMetadataDocumentService', (group) => {
       },
     })
 
-    const client = await createService(lucidStore()).service.resolve({
-      clientId: CLIENT_ID,
-      persist: true,
-    })
+    const { service } = createService(lucidStore())
+    const transient = await service.resolve({ clientId: CLIENT_ID, persist: false })
+    assert.deepEqual(transient.resources, ['https://api.example.org'])
 
+    const client = await service.resolve({ clientId: CLIENT_ID, persist: true })
+    assert.deepEqual(client.resources, ['https://api.example.org'])
     assert.equal(client.name, 'Example Client')
     assert.deepEqual(client.scopes, ['read'])
     assert.deepEqual(client.redirectUris, ['http://127.0.0.1/callback'])

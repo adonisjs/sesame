@@ -37,7 +37,7 @@ test.group('Store configuration', () => {
 
     assert.include(stub, 'database/kysely_migrations/create_oauth_tables.ts')
     assert.notInclude(stub, 'database/migrations/create_oauth_tables.ts')
-    assert.equal(stub.slice(stub.indexOf('import type { Kysely }')), source)
+    assert.equal(stub.slice(stub.indexOf('}}}') + 3).trimStart(), source)
   })
 
   test('imports and resolves the Kysely store without loading Lucid', async () => {

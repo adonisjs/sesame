@@ -45,7 +45,7 @@ export class ExchangeClientCredentialsAction {
     }
 
     const scopes = this.#resolveScopes(manager, input, clientService)
-    const resource = manager.resolveResource(input.resource)
+    const resource = manager.resolveClientResource(input.client, input.resource)
 
     if (!input.client.userId) {
       throw new E_INVALID_CLIENT(

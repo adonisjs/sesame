@@ -20,6 +20,29 @@ import { caseInsensitiveClientStore } from './helpers/store_overrides.ts'
 test.group('Integration | Client CRUD | createClient', (group) => {
   setupIntegrationGroup(group)
 
+  test('requires exact configured external resources on creation and update', async ({
+    assert,
+  }) => {
+    const api = 'https://api.example.org'
+    const reports = 'https://reports.example.org'
+    const manager = createManager({ externalResources: [api, reports] })
+    const options = { name: 'App', redirectUris: [] }
+    const resources = [`${api}/unknown`]
+    await assert.rejects(() => manager.createClient({ ...options, resources }), /externalResources/)
+    const { client } = await manager.createClient({
+      ...options,
+      resources: [reports, 'https://API.example.org/', api, reports],
+    })
+    assert.deepEqual(client.resources, [reports, api])
+    const updated = await manager.updateClient(client.clientId, { resources: [api, `${api}/`] })
+    assert.deepEqual(updated?.resources, [api])
+    await assert.rejects(
+      () => manager.updateClient(client.clientId, { resources }),
+      /externalResources/
+    )
+    assert.deepEqual((await manager.findClient(client.clientId))?.resources, [api])
+  })
+
   test('creates a confidential client with defaults', async ({ assert }) => {
     const manager = createManager()
 
@@ -438,6 +461,8 @@ test.group('sesame:client command', () => {
       '--redirect-uris=https://a.example/cb, https://b.example/cb',
       '--redirect-uris=https://c.example/cb',
       '--scopes=read,write',
+      '--resource=https://b.example',
+      '--resource=https://a.example',
       '--grant-types=authorization_code,refresh_token',
     ])
     await command.exec()
@@ -449,6 +474,7 @@ test.group('sesame:client command', () => {
       'https://c.example/cb',
     ])
     assert.deepEqual(created.scopes, ['read', 'write'])
+    assert.deepEqual(created.resources, ['https://b.example', 'https://a.example'])
     assert.deepEqual(created.grantTypes, ['authorization_code', 'refresh_token'])
   })
 })

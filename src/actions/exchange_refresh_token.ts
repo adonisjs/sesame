@@ -7,7 +7,6 @@ import { TokenService } from '../services/token_service.ts'
 import { IdTokenService } from '../services/id_token_service.ts'
 import { ClientService } from '../services/client_service.ts'
 import { GrantService, type ResolvedTokenGrant } from '../services/grant_service.ts'
-import { resolveGrantResource } from '../resource_indicators.ts'
 import {
   E_INVALID_CLIENT,
   E_INVALID_GRANT,
@@ -338,17 +337,17 @@ export class ExchangeRefreshTokenAction {
 
   /**
    * Resolve the resource (RFC 8707) of the new token pair. A bound
-   * refresh token keeps its resource. An unbound one, issued before
-   * resource indicators were supported, is bound to the requested one.
+   * refresh token keeps its resource. An unbound one takes the requested
+   * resource or the client's default.
    */
   #resolveResource(
     manager: SesameManager,
     input: ExchangeRefreshTokenInput,
     refreshToken: OAuthRefreshTokenRecord
   ): string | null {
-    return resolveGrantResource({
-      requested: manager.resolveResource(input.resource),
-      granted: refreshToken.resource ?? null,
+    return manager.resolveClientResource(input.client, input.resource, {
+      type: 'refresh_token',
+      resource: refreshToken.resource,
     })
   }
 

@@ -28,6 +28,9 @@ export default class SesameClient extends BaseCommand {
   @flags.array({ description: 'Scopes (comma-separated)' })
   declare scopes: string[]
 
+  @flags.array({ description: 'Allowed external resource (repeatable, first is the default)' })
+  declare resource?: string[]
+
   @flags.array({ description: 'Grant types (comma-separated)' })
   declare grantTypes: string[]
 
@@ -64,6 +67,7 @@ export default class SesameClient extends BaseCommand {
       name,
       redirectUris,
       isPublic,
+      resources: this.resource,
       scopes: scopes.length > 0 ? scopes : undefined,
       grantTypes: grantTypes.length > 0 ? (grantTypes as any) : undefined,
       userId: this.userId || undefined,

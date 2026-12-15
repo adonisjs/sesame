@@ -9,7 +9,6 @@ import { IdTokenService } from '../services/id_token_service.ts'
 import { ClientService } from '../services/client_service.ts'
 import { markFirstAuthorization } from '../storage/unused_clients.ts'
 import { GrantService, type ResolvedTokenGrant } from '../services/grant_service.ts'
-import { resolveGrantResource } from '../resource_indicators.ts'
 import { E_INVALID_CLIENT, E_INVALID_GRANT, E_INVALID_REQUEST } from '../oauth_error.ts'
 
 /**
@@ -79,9 +78,9 @@ export class ExchangeAuthorizationCodeAction {
 
     clientService.validateClientScopes(authCode.scopes, input.client.scopes)
 
-    const resource = resolveGrantResource({
-      requested: manager.resolveResource(input.resource),
-      granted: authCode.resource ?? null,
+    const resource = manager.resolveClientResource(input.client, input.resource, {
+      type: 'authorization_code',
+      resource: authCode.resource,
     })
 
     const grantService = new GrantService(manager)

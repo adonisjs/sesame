@@ -135,7 +135,7 @@ export class AuthorizeAction {
       }
     }
 
-    const resolved = this.#resolveResource(manager, input.resource)
+    const resolved = this.#resolveResource(manager, client, input.resource)
     if ('type' in resolved) return resolved
 
     const requestedScopes = [
@@ -170,10 +170,11 @@ export class AuthorizeAction {
    */
   #resolveResource(
     manager: SesameManager,
+    client: OAuthClientRecord,
     value: unknown
   ): { resource: string | null } | RedirectError {
     try {
-      return { resource: manager.resolveResource(value) }
+      return { resource: manager.resolveClientResource(client, value) }
     } catch (err) {
       if (!(err instanceof OAuthError)) throw err
 

@@ -379,6 +379,7 @@ export class OAuthGuard<
         clientSecret: null,
         name: 'Test Client',
         redirectUris: ['http://localhost/callback'],
+        resources: [],
         grantTypes: ['authorization_code'],
         scopes: defaultScopes,
         isPublic: true,
